@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Local env & runtime backup queues
+.env
+.env.local
+.env.*.local
+.data/
+
+# OS & logs
+.DS_Store
+*.log
+npm-debug.log*
+tsconfig.tsbuildinfo
