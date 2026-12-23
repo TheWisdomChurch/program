@@ -78,15 +78,13 @@ export default function Wpc3dExperiencePage() {
   }, []);
 
   const handleNextTrack = useCallback(() => {
-    setTrackIndex((prev) => {
-      const next = (prev + 1) % WPC27_CONFIG.tracks.length;
-      const track = WPC27_CONFIG.tracks[next];
-      wpcAudioEngine.start(track);
-      if (isMuted) wpcAudioEngine.setMuted(true);
-      notify(`Now playing: ${track.title} — ${track.artist}`, 'fire');
-      return next;
-    });
-  }, [isMuted, notify]);
+    const next = (trackIndex + 1) % WPC27_CONFIG.tracks.length;
+    const track = WPC27_CONFIG.tracks[next];
+    setTrackIndex(next);
+    wpcAudioEngine.start(track);
+    if (isMuted) wpcAudioEngine.setMuted(true);
+    notify(`Now playing: ${track.title} — ${track.artist}`, 'fire');
+  }, [trackIndex, isMuted, notify]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#020614] text-white">
