@@ -14,7 +14,7 @@ const BIN_COUNT = 32;
 
 /**
  * Worship Playlist Audio Engine with Real-Time Web Audio FFT Analysis
- * - Plays tracks from `track.audioUrl`
+ * - Uses a single persistent HTMLAudioElement for reliable playback across track switches
  * - Feeds an AnalyserNode for 60fps audio-reactive 3D visuals (bass, mid, high, beat, 32-band spectrum)
  * - Supports track switching, auto-advance on end, mute/unmute, and automatic ducking
  */
@@ -28,7 +28,7 @@ class WpcAudioEngine {
   private isPlaying = false;
   private isMuted = false;
   private isDucked = false;
-  private baseVolume = 0.36;
+  private baseVolume = 0.75;
   private onEndedCallback: (() => void) | null = null;
 
   // Smoothed metrics for silky 60fps 3D animations
@@ -39,6 +39,23 @@ class WpcAudioEngine {
   private prevBass = 0;
   private beatPulse = 0;
   private bins = new Float32Array(BIN_COUNT);
+
+  private ensureAudioElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+
+    if (!this.audioEl) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.onended = () => {
+        if (this.onEndedCallback) {
+          this.onEndedCallback();
+        }
+      };
+      this.audioEl = audio;
+    }
+
+    return this.audioEl;
+  }
 
   private ensureAnalyser(audio: HTMLAudioElement): void {
     if (typeof window === 'undefined') return;
@@ -51,10 +68,6 @@ class WpcAudioEngine {
         this.ctx = new AudioCtx();
       }
 
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
-
       if (!this.analyser) {
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 256;
@@ -63,43 +76,43 @@ class WpcAudioEngine {
         this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
       }
 
-      if (this.sourceNode) {
-        try {
-          this.sourceNode.disconnect();
-        } catch {
-          // ignore
-        }
-        this.sourceNode = null;
+      if (!this.sourceNode) {
+        this.sourceNode = this.ctx.createMediaElementSource(audio);
+        this.sourceNode.connect(this.analyser);
       }
-
-      this.sourceNode = this.ctx.createMediaElementSource(audio);
-      this.sourceNode.connect(this.analyser);
     } catch (err) {
       console.warn('Web Audio analyser setup skipped:', err);
     }
   }
 
   public start(track: CampTrack, onEnded?: () => void): void {
-    this.stop();
+    if (typeof window === 'undefined' || !track.audioUrl) return;
+
+    const audio = this.ensureAudioElement();
+    if (!audio) return;
+
     this.isPlaying = true;
     this.onEndedCallback = onEnded ?? null;
 
-    if (typeof window !== 'undefined' && track.audioUrl) {
-      const audio = new Audio(track.audioUrl);
-      audio.loop = !onEnded;
-      audio.preload = 'auto';
-      audio.volume = this.isMuted ? 0 : this.isDucked ? this.baseVolume * 0.2 : this.baseVolume;
-      audio.onended = () => {
-        if (this.audioEl === audio && this.onEndedCallback) {
-          this.onEndedCallback();
-        }
-      };
-      this.audioEl = audio;
-      this.ensureAnalyser(audio);
+    audio.pause();
+    audio.src = track.audioUrl;
+    audio.currentTime = 0;
+    audio.loop = !onEnded;
+    audio.muted = this.isMuted;
+    audio.volume = this.isMuted ? 0 : this.isDucked ? this.baseVolume * 0.25 : this.baseVolume;
 
+    this.ensureAnalyser(audio);
+
+    const playNow = () => {
       audio.play().catch((err) => {
         console.warn('Audio playback failed:', err);
       });
+    };
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().then(playNow).catch(playNow);
+    } else {
+      playNow();
     }
   }
 
@@ -114,12 +127,13 @@ class WpcAudioEngine {
   }
 
   private applyVolume(): void {
-    if (!this.isPlaying || !this.audioEl) return;
+    if (!this.audioEl) return;
 
+    this.audioEl.muted = this.isMuted;
     this.audioEl.volume = this.isMuted
       ? 0
       : this.isDucked
-        ? this.baseVolume * 0.2
+        ? this.baseVolume * 0.25
         : this.baseVolume;
   }
 
@@ -135,7 +149,6 @@ class WpcAudioEngine {
     if (active && this.analyser && this.freqData) {
       this.analyser.getByteFrequencyData(this.freqData);
 
-      // Frequency bands (fftSize=256 -> 128 bins, ~172Hz per bin at 44.1kHz)
       let bassSum = 0;
       for (let i = 0; i < 6; i++) bassSum += this.freqData[i];
       const rawBass = bassSum / (6 * 255);
@@ -150,13 +163,11 @@ class WpcAudioEngine {
 
       const rawEnergy = rawBass * 0.45 + rawMid * 0.35 + rawHigh * 0.2;
 
-      // Smooth interpolation
       this.smoothedBass += (rawBass - this.smoothedBass) * 0.28;
       this.smoothedMid += (rawMid - this.smoothedMid) * 0.22;
       this.smoothedHigh += (rawHigh - this.smoothedHigh) * 0.22;
       this.smoothedEnergy += (rawEnergy - this.smoothedEnergy) * 0.2;
 
-      // Transient beat hit detection
       const bassDelta = rawBass - this.prevBass;
       if (bassDelta > 0.085 && rawBass > 0.42) {
         this.beatPulse = Math.min(1, this.beatPulse + 0.85);
@@ -165,14 +176,12 @@ class WpcAudioEngine {
       }
       this.prevBass = rawBass;
 
-      // Populate 32-band visualizer bins (focused on musical range 0..64)
       for (let i = 0; i < BIN_COUNT; i++) {
         const idx = Math.min(this.freqData.length - 1, Math.floor(i * 1.8));
         const val = this.freqData[idx] / 255;
         this.bins[i] += (val - this.bins[i]) * 0.32;
       }
     } else {
-      // Gentle ambient breathing when muted or idle
       const idle = 0.08 + Math.sin(elapsedTime * 1.4) * 0.04;
       this.smoothedBass += (idle - this.smoothedBass) * 0.08;
       this.smoothedMid += (idle * 0.8 - this.smoothedMid) * 0.08;
@@ -200,19 +209,9 @@ class WpcAudioEngine {
   public stop(): void {
     this.isPlaying = false;
     this.onEndedCallback = null;
-    if (this.sourceNode) {
-      try {
-        this.sourceNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.sourceNode = null;
-    }
     if (this.audioEl) {
-      this.audioEl.onended = null;
       this.audioEl.pause();
-      this.audioEl.src = '';
-      this.audioEl = null;
+      this.audioEl.currentTime = 0;
     }
   }
 }

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Heart, Volume2, VolumeX, Music2, Sparkles, Compass, Video } from 'lucide-react';
+import { Heart, Volume2, VolumeX, Music2, Sparkles, Compass, Video, RotateCcw } from 'lucide-react';
 import { WPC27_CONFIG } from '@/config/wpc27';
 import type { CampTrack, CampZoneId } from '@/types/wpc27';
 
@@ -16,6 +16,7 @@ export function HudChrome({
   onNextTrack,
   cinemaTour,
   onToggleCinemaTour,
+  onReplayUnveiling,
 }: {
   activeZone: CampZoneId;
   onSelectZone: (zone: CampZoneId) => void;
@@ -26,6 +27,7 @@ export function HudChrome({
   onNextTrack: () => void;
   cinemaTour: boolean;
   onToggleCinemaTour: () => void;
+  onReplayUnveiling: () => void;
 }) {
   return (
     <>
@@ -57,7 +59,7 @@ export function HudChrome({
           <button
             type="button"
             onClick={onOpenGive}
-            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-red-600 to-orange-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg hover:brightness-110 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-linear-to-r from-red-600 to-orange-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg hover:brightness-110 transition cursor-pointer"
           >
             <Heart className="h-3.5 w-3.5" />
             <span>Give</span>
@@ -84,7 +86,7 @@ export function HudChrome({
             className="hidden md:inline-flex items-center gap-2.5 rounded-full wpc-glass px-3.5 py-2 text-xs text-slate-200 hover:border-blue-400/40 transition cursor-pointer"
           >
             <Music2 className="h-3.5 w-3.5 text-amber-400" />
-            <span className="max-w-[175px] truncate font-medium">{currentTrack.title}</span>
+            <span className="max-w-44 truncate font-medium">{currentTrack.title}</span>
             {!isMuted && (
               <span className="flex items-end gap-0.5 h-3" aria-hidden="true">
                 <span className="w-0.5 h-full bg-amber-400 rounded-full wpc-eq-bar" style={{ animationDelay: '0ms' }} />
@@ -107,32 +109,51 @@ export function HudChrome({
 
       {/* Hero Corner Overlay (visible in overview) */}
       {activeZone === 'overview' && (
-        <div className="fixed top-20 left-4 sm:left-6 z-20 max-w-sm pointer-events-none">
-          <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-sky-300">
-            {WPC27_CONFIG.churchName}
-          </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight text-white mt-1 leading-none">
-            WISDOM POWER <span className="wpc-text-fire">’27</span>
+        <div className="fixed top-20 left-4 sm:left-6 z-20 max-w-sm rounded-2xl wpc-glass p-4 sm:p-5 shadow-2xl pointer-events-auto">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-sky-300">
+              WISDOM POWER CONFERENCE ’27
+            </p>
+            <span className="rounded bg-red-600/90 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.2em] text-white">
+              THEME
+            </span>
+          </div>
+          <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-tight text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 mt-1.5 leading-[0.94] drop-shadow-[0_6px_24px_rgba(245,158,11,0.35)]">
+            {WPC27_CONFIG.theme}
           </h2>
-          <p className="mt-1.5 text-xs text-slate-300">
+          <p className="mt-2 text-xs text-slate-300">
             {WPC27_CONFIG.dateRangeLabel} · {WPC27_CONFIG.venue.shortLocation}
           </p>
-          <div className="mt-3 flex items-center gap-2 pointer-events-auto">
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onSelectZone('gate')}
-              className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 hover:bg-blue-500 px-4 py-1.5 text-xs font-bold text-white shadow-lg transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-linear-to-r from-blue-600 to-indigo-600 hover:brightness-110 px-4 py-1.5 text-xs font-bold text-white shadow-lg transition cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Register Free
             </button>
             <Link
               href="/dp"
-              className="rounded-full wpc-glass px-3.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-white/10 transition"
+              className="rounded-full border border-amber-400/35 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 transition"
             >
               Create My DP
             </Link>
+            <button
+              type="button"
+              onClick={onReplayUnveiling}
+              title="Replay Theme Unveiling"
+              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 transition cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3 text-sky-300" />
+              <span>Unveil</span>
+            </button>
           </div>
+          {!cinemaTour && (
+            <p className="mt-2.5 text-[10px] text-sky-300/80 font-medium">
+              Interactive 3D Orbit active — drag to rotate, scroll to zoom
+            </p>
+          )}
         </div>
       )}
 
@@ -162,7 +183,7 @@ export function HudChrome({
                 onClick={() => onSelectZone(zone.id)}
                 className={`rounded-full px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   active
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
+                    ? 'bg-linear-to-r from-blue-600 to-indigo-600 text-white shadow-md'
                     : 'text-slate-300 hover:text-white hover:bg-white/10'
                 }`}
               >

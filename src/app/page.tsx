@@ -35,6 +35,23 @@ export default function Wpc3dExperiencePage() {
   const [trackIndex, setTrackIndex] = useState(0);
   const [cinemaTour, setCinemaTour] = useState(true);
 
+  // Rotate to the next song on every page reload so visitors experience all tracks
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const stored = window.localStorage.getItem('wpc27_track_index');
+      const nextIdx =
+        stored !== null
+          ? (Number.parseInt(stored, 10) + 1) % WPC27_CONFIG.tracks.length
+          : 0;
+      const safeIdx = Number.isFinite(nextIdx) ? nextIdx : 0;
+      setTrackIndex(safeIdx);
+      window.localStorage.setItem('wpc27_track_index', String(safeIdx));
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
   // Sync initial ?at=<zone> query parameter
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -82,7 +99,7 @@ export default function Wpc3dExperiencePage() {
 
   useEffect(() => {
     if (phase !== 'flyin') return;
-    const timer = setTimeout(() => setPhase('ready'), 7200);
+    const timer = setTimeout(() => setPhase('ready'), 8200);
     return () => clearTimeout(timer);
   }, [phase]);
 
@@ -114,6 +131,7 @@ export default function Wpc3dExperiencePage() {
         phase={phase}
         onEnter={handleEnter}
         onSkipFlyIn={() => setPhase('ready')}
+        currentTrack={WPC27_CONFIG.tracks[trackIndex]}
       />
 
       {phase === 'ready' && (
@@ -128,6 +146,10 @@ export default function Wpc3dExperiencePage() {
             onNextTrack={handleNextTrack}
             cinemaTour={cinemaTour}
             onToggleCinemaTour={() => setCinemaTour((prev) => !prev)}
+            onReplayUnveiling={() => {
+              setActiveZone('overview');
+              setPhase('flyin');
+            }}
           />
           <DrawerSystem
             activeZone={activeZone}

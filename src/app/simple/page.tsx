@@ -163,14 +163,20 @@ export default function SimpleLandingPage() {
               {config.dateRangeLabel} · HONOUR GARDEN, ALASIA
             </p>
 
-            <h1 className="mt-4 font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold uppercase tracking-tight leading-[0.92] text-white">
-              WISDOM POWER
-              <span className="block wpc-text-fire mt-1">CONFERENCE ’27</span>
-            </h1>
-
-            <p className="mt-4 inline-block rounded-lg bg-red-600 px-3 py-1 font-mono-tech text-xs font-bold uppercase tracking-[0.24em] text-white">
-              THEME: {config.theme}
+            <p className="mt-5 font-display text-sm sm:text-lg font-extrabold uppercase tracking-[0.22em] text-sky-300">
+              WISDOM POWER CONFERENCE ’27
             </p>
+
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <span className="inline-block rounded-md bg-red-600 px-2.5 py-0.5 font-mono-tech text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.28em] text-white shadow-lg shadow-red-600/30">
+                THEME
+              </span>
+              <span className="h-px w-16 bg-linear-to-r from-amber-400/80 to-transparent" />
+            </div>
+
+            <h1 className="mt-2 font-display text-5xl sm:text-7xl lg:text-[5.25rem] font-black uppercase tracking-tight leading-[0.88] text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 drop-shadow-[0_10px_35px_rgba(245,158,11,0.35)]">
+              {config.theme}
+            </h1>
 
             <p className="mt-3.5 max-w-lg text-sm sm:text-base text-slate-300 leading-relaxed">
               {config.tagline}

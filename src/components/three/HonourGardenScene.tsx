@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Html, Stars } from '@react-three/drei';
+import { OrbitControls, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import { wpcAudioEngine } from '@/lib/audioEngine';
 import type { CampTrack, CampZoneId } from '@/types/wpc27';
@@ -31,6 +31,11 @@ const HOTSPOTS: Array<{
   { zone: 'roads', label: 'Directions', position: [-12, 3.2, 17] },
 ];
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 function CameraRig({
   activeZone,
   flyInProgress,
@@ -44,60 +49,103 @@ function CameraRig({
   const targetVec = useRef(new THREE.Vector3(0, 2, 0));
   const desiredPos = useRef(new THREE.Vector3(0, 22, 34));
   const desiredTarget = useRef(new THREE.Vector3(0, 2, 0));
+  const flyInStartRef = useRef<number | null>(null);
 
   useFrame((state, delta) => {
+    // When user is in interactive free-orbit mode (overview + Cinema Tour paused), let OrbitControls drive the camera
+    if (!flyInProgress && !cinemaTour && activeZone === 'overview') {
+      return;
+    }
+
     const t = state.clock.getElapsedTime();
     const metrics = wpcAudioEngine.getAudioMetrics(t);
     const preset = CAMERA_PRESETS[activeZone];
+    const perspCam = camera as THREE.PerspectiveCamera;
+    let desiredFov = 46;
 
     if (flyInProgress) {
-      desiredPos.current.set(
-        Math.sin(t * 0.35) * 24,
-        16 + Math.cos(t * 0.25) * 4,
-        28 + Math.cos(t * 0.3) * 6
-      );
-      desiredTarget.current.set(0, 3, -2);
-    } else if (cinemaTour && activeZone === 'overview') {
-      // Choreographed 4-act commercial camera reel synchronized with music energy
-      const act = Math.floor((t / 9) % 4);
-      const localT = (t % 9) / 9;
-      const bassLift = metrics.bass * 1.1;
+      if (flyInStartRef.current === null) flyInStartRef.current = t;
+      const elapsed = t - flyInStartRef.current;
+      const p = Math.min(1, elapsed / 8.0);
+      const ease = smoothstep(0, 1, p);
 
-      if (act === 0) {
-        // Act 1: Grand Stadium Orbit
-        const angle = localT * Math.PI * 0.7 - Math.PI * 0.35;
-        desiredPos.current.set(Math.sin(angle) * 31, 17 + Math.sin(t * 0.5) * 2 + bassLift, Math.cos(angle) * 31);
-        desiredTarget.current.set(0, 3.5, -2);
-      } else if (act === 1) {
-        // Act 2: Dramatic Low-Angle Stage Crane
-        desiredPos.current.set(Math.sin(localT * Math.PI) * 11 - 5.5, 5.2 + localT * 3.5 + bassLift * 0.6, 8 - localT * 5);
-        desiredTarget.current.set(0, 5.4, -12.5);
-      } else if (act === 2) {
-        // Act 3: High Aerial Glory Reveal
-        const angle = Math.PI * 0.25 + localT * Math.PI * 0.6;
-        desiredPos.current.set(Math.sin(angle) * 24, 24 + Math.cos(t * 0.4) * 2, Math.cos(angle) * 24);
-        desiredTarget.current.set(0, 2, -2);
-      } else {
-        // Act 4: Honour Garden Gate Sweep
-        desiredPos.current.set(Math.cos(localT * Math.PI) * 14, 9 + bassLift, 26 - localT * 6);
-        desiredTarget.current.set(0, 4.5, -6);
-      }
+      // Dramatic 3-beat unveiling fly-in:
+      // Cosmic descent -> low sweep through Honour Garden Gate -> heroic crane up to the blazing Stage
+      const angle = (1 - ease) * Math.PI * 0.42;
+      const radius = 38 - ease * 24;
+      const y = 26 * (1 - ease) + 6.8 * ease + Math.sin(p * Math.PI) * 3.5;
+      desiredPos.current.set(Math.sin(angle) * radius, y, Math.cos(angle) * radius + 4);
+      desiredTarget.current.set(0, 3.2 + ease * 2.4, -4 - ease * 8.5);
+      desiredFov = 52 - ease * 8;
     } else {
-      const pointerX = state.pointer.x * (activeZone === 'overview' ? 4.2 : 1.4);
-      const pointerY = state.pointer.y * (activeZone === 'overview' ? 2.0 : 0.7);
-      const swayX = (activeZone === 'overview' ? Math.sin(t * 0.22) * 1.8 : Math.sin(t * 0.35) * 0.35) + pointerX;
-      const swayY =
-        (activeZone === 'overview' ? Math.cos(t * 0.18) * 0.6 : Math.cos(t * 0.3) * 0.18) +
-        pointerY +
-        metrics.bass * 0.45;
-      desiredPos.current.set(preset.pos[0] + swayX, Math.max(3, preset.pos[1] + swayY), preset.pos[2]);
-      desiredTarget.current.set(...preset.target);
+      flyInStartRef.current = null;
+
+      if (cinemaTour && activeZone === 'overview') {
+        // Film-grade 6-act continuous commercial camera reel (8s per act)
+        const cycle = (t / 8) % 6;
+        const act = Math.floor(cycle);
+        const u = smoothstep(0, 1, cycle - act);
+        const bassLift = metrics.bass * 1.15;
+
+        if (act === 0) {
+          // Act 1: Hero Gate Approach — gliding through the Honour Garden arch toward the stage
+          desiredPos.current.set(Math.sin(u * Math.PI) * 5, 6.2 + u * 2.2 + bassLift * 0.5, 25 - u * 11);
+          desiredTarget.current.set(0, 5.0, -12);
+          desiredFov = 44;
+        } else if (act === 1) {
+          // Act 2: Intimate Worship Stage Crane — sweeping low across the LED wall & volumetric beams
+          const sweepX = -10 + u * 20;
+          desiredPos.current.set(sweepX, 5.6 + Math.sin(u * Math.PI) * 3.2 + bassLift * 0.5, 5.5 - Math.sin(u * Math.PI) * 2.5);
+          desiredTarget.current.set(0, 5.8, -12.5);
+          desiredFov = 42;
+        } else if (act === 2) {
+          // Act 3: 360° Spectrum Ring Orbit — gliding past the glowing 32-band audio pillars
+          const angle = -Math.PI * 0.35 + u * Math.PI * 0.95;
+          desiredPos.current.set(Math.sin(angle) * 24, 9.5 + Math.cos(u * Math.PI) * 2.5 + bassLift, Math.cos(angle) * 24);
+          desiredTarget.current.set(0, 3.2, -1);
+          desiredFov = 48;
+        } else if (act === 3) {
+          // Act 4: Glory Halo Ascent — rising vertically to frame the floating golden & cyan rings
+          const angle = Math.PI * 0.6 + u * Math.PI * 0.45;
+          desiredPos.current.set(Math.sin(angle) * 19, 12 + u * 11 + bassLift, Math.cos(angle) * 19);
+          desiredTarget.current.set(0, 10 - u * 4, -2);
+          desiredFov = 50;
+        } else if (act === 4) {
+          // Act 5: High-Altitude Stadium Aerial — breathtaking bird's-eye reveal
+          const angle = Math.PI * 1.05 + u * Math.PI * 0.55;
+          desiredPos.current.set(Math.sin(angle) * 29, 25 - u * 4, Math.cos(angle) * 29);
+          desiredTarget.current.set(0, 2, -1);
+          desiredFov = 52;
+        } else {
+          // Act 6: Golden Horizon Pullback — dramatic commercial outro framing the entire arena
+          const angle = -Math.PI * 0.4 + u * Math.PI * 0.4;
+          desiredPos.current.set(Math.sin(angle) * 33, 18 + Math.sin(u * Math.PI) * 3 + bassLift, Math.cos(angle) * 33);
+          desiredTarget.current.set(0, 3.5, -2);
+          desiredFov = 46;
+        }
+      } else {
+        const pointerX = state.pointer.x * (activeZone === 'overview' ? 4.2 : 1.4);
+        const pointerY = state.pointer.y * (activeZone === 'overview' ? 2.0 : 0.7);
+        const swayX = (activeZone === 'overview' ? Math.sin(t * 0.22) * 1.8 : Math.sin(t * 0.35) * 0.35) + pointerX;
+        const swayY =
+          (activeZone === 'overview' ? Math.cos(t * 0.18) * 0.6 : Math.cos(t * 0.3) * 0.18) +
+          pointerY +
+          metrics.bass * 0.45;
+        desiredPos.current.set(preset.pos[0] + swayX, Math.max(3, preset.pos[1] + swayY), preset.pos[2]);
+        desiredTarget.current.set(...preset.target);
+        desiredFov = activeZone === 'stage' ? 42 : 46;
+      }
     }
 
-    const damp = 1 - Math.exp(-delta * (cinemaTour && activeZone === 'overview' ? 1.8 : 3.2));
+    const damp = 1 - Math.exp(-delta * (cinemaTour && activeZone === 'overview' ? 1.65 : 3.2));
     camera.position.lerp(desiredPos.current, damp);
     targetVec.current.lerp(desiredTarget.current, damp);
     camera.lookAt(targetVec.current);
+
+    if (perspCam.isPerspectiveCamera && Math.abs(perspCam.fov - desiredFov) > 0.05) {
+      perspCam.fov += (desiredFov - perspCam.fov) * (1 - Math.exp(-delta * 2.2));
+      perspCam.updateProjectionMatrix();
+    }
   });
 
   return null;
@@ -263,12 +311,107 @@ function GloryHalo() {
   );
 }
 
+function createSoftGlowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.85)');
+  grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createArenaFloorTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Deep luxury radial stadium floor
+  const bg = ctx.createRadialGradient(512, 512, 40, 512, 512, 512);
+  bg.addColorStop(0, '#0f2b75');
+  bg.addColorStop(0.55, '#071742');
+  bg.addColorStop(1, '#030a21');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Architectural concentric rings
+  const ringRadii = [190, 290, 385, 465];
+  ringRadii.forEach((r, idx) => {
+    ctx.beginPath();
+    ctx.arc(512, 512, r, 0, Math.PI * 2);
+    ctx.strokeStyle = idx === 2 ? 'rgba(251, 191, 36, 0.42)' : 'rgba(56, 189, 248, 0.24)';
+    ctx.lineWidth = idx === 2 ? 3.5 : 2;
+    ctx.stroke();
+  });
+
+  // Subtle radial architectural ticks
+  ctx.save();
+  ctx.translate(512, 512);
+  for (let i = 0; i < 36; i++) {
+    ctx.rotate((Math.PI * 2) / 36);
+    ctx.beginPath();
+    ctx.moveTo(395, 0);
+    ctx.lineTo(418, 0);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(56, 189, 248, 0.25)';
+    ctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Center Theme Seal — Monumental Typography visible from all orbital & aerial shots
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.fillStyle = '#7dd3fc';
+  ctx.font = '700 26px sans-serif';
+  ctx.fillText("WISDOM POWER CONFERENCE '27", 512, 405);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(432, 434, 160, 32);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 18px sans-serif';
+  ctx.fillText('THEME', 512, 451);
+
+  const textGrad = ctx.createLinearGradient(0, 480, 0, 585);
+  textGrad.addColorStop(0, '#ffffff');
+  textGrad.addColorStop(0.55, '#fef3c7');
+  textGrad.addColorStop(1, '#f59e0b');
+  ctx.fillStyle = textGrad;
+  ctx.font = '900 72px sans-serif';
+  ctx.fillText('THE ALMIGHTY', 512, 518);
+  ctx.fillText('GOD', 512, 588);
+
+  ctx.fillStyle = 'rgba(186, 230, 253, 0.8)';
+  ctx.font = '700 22px sans-serif';
+  ctx.fillText('25–28 MARCH 2027 · HONOUR GARDEN', 512, 650);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * 480 Audio-Reactive Ember & Glory Sparks rising through the Arena
+ * 480 Audio-Reactive Ember & Glory Sparks rising through the Arena (soft bokeh sprites)
  */
 function EmberParticles() {
   const pointsRef = useRef<THREE.Points>(null);
   const matRef = useRef<THREE.PointsMaterial>(null);
+  const glowTex = useMemo(() => createSoftGlowTexture(), []);
   const count = 480;
 
   const { positions, colors } = useMemo(() => {
@@ -323,7 +466,17 @@ function EmberParticles() {
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-color" args={[colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial ref={matRef} size={0.28} vertexColors transparent opacity={0.85} sizeAttenuation />
+      <pointsMaterial
+        ref={matRef}
+        map={glowTex || undefined}
+        size={0.52}
+        vertexColors
+        transparent
+        opacity={0.85}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        sizeAttenuation
+      />
     </points>
   );
 }
@@ -350,23 +503,27 @@ function createJumbotronTexture(trackTitle: string, trackArtist: string): THREE.
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#bae6fd';
+  ctx.fillStyle = '#7dd3fc';
   ctx.font = '700 24px sans-serif';
-  ctx.fillText('THE WISDOM CHURCH PRESENTS', 512, 82);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 76px sans-serif';
-  ctx.fillText("WISDOM POWER '27", 512, 182);
+  ctx.fillText("THE WISDOM CHURCH · WISDOM POWER CONFERENCE '27", 512, 74);
 
   ctx.fillStyle = '#dc2626';
-  ctx.fillRect(252, 212, 520, 58);
+  ctx.fillRect(422, 100, 180, 38);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 30px sans-serif';
-  ctx.fillText('THEME: THE ALMIGHTY GOD', 512, 251);
+  ctx.font = '800 22px sans-serif';
+  ctx.fillText('THEME', 512, 127);
+
+  const titleGrad = ctx.createLinearGradient(0, 165, 0, 280);
+  titleGrad.addColorStop(0, '#ffffff');
+  titleGrad.addColorStop(0.55, '#fef3c7');
+  titleGrad.addColorStop(1, '#f59e0b');
+  ctx.fillStyle = titleGrad;
+  ctx.font = '900 84px sans-serif';
+  ctx.fillText('THE ALMIGHTY GOD', 512, 238);
 
   ctx.fillStyle = '#fbbf24';
-  ctx.font = '800 30px sans-serif';
-  ctx.fillText('25–28 MARCH 2027 · HONOUR GARDEN, ALASIA', 512, 336);
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText('25–28 MARCH 2027 · HONOUR GARDEN, ALASIA', 512, 326);
 
   // Live Now Playing Banner on the 3D LED Jumbotron
   ctx.fillStyle = 'rgba(2, 6, 20, 0.65)';
@@ -388,15 +545,44 @@ function createJumbotronTexture(trackTitle: string, trackArtist: string): THREE.
   return tex;
 }
 
+function HotspotProjector({
+  hotspotRefs,
+}: {
+  hotspotRefs: React.RefObject<(HTMLButtonElement | null)[]>;
+}) {
+  const { camera, size } = useThree();
+  const projVec = useRef(new THREE.Vector3());
+
+  useFrame(() => {
+    const els = hotspotRefs.current;
+    if (!els) return;
+
+    HOTSPOTS.forEach((spot, idx) => {
+      const el = els[idx];
+      if (!el) return;
+
+      projVec.current.set(spot.position[0], spot.position[1], spot.position[2]);
+      projVec.current.project(camera);
+
+      const inFront = projVec.current.z > -1 && projVec.current.z < 1;
+      if (!inFront) {
+        el.style.visibility = 'hidden';
+        return;
+      }
+
+      const x = (projVec.current.x * 0.5 + 0.5) * size.width;
+      const y = (-projVec.current.y * 0.5 + 0.5) * size.height;
+      el.style.visibility = 'visible';
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    });
+  });
+
+  return null;
+}
+
 function HonourGardenArena({
-  activeZone,
-  onSelectZone,
-  showHotspots,
   currentTrack,
 }: {
-  activeZone: CampZoneId;
-  onSelectZone: (zone: CampZoneId) => void;
-  showHotspots: boolean;
   currentTrack?: CampTrack;
 }) {
   const beamRef = useRef<THREE.Group>(null);
@@ -407,6 +593,7 @@ function HonourGardenArena({
   const trackTitle = currentTrack?.title ?? 'Absolutely You';
   const trackArtist = currentTrack?.artist ?? 'Wisdom Worship';
   const jumbotronTex = useMemo(() => createJumbotronTexture(trackTitle, trackArtist), [trackTitle, trackArtist]);
+  const floorTex = useMemo(() => createArenaFloorTexture(), []);
 
   useFrame((state) => {
     const t = state.clock.getElapsedTime();
@@ -445,16 +632,17 @@ function HonourGardenArena({
         <meshStandardMaterial color="#030817" roughness={0.92} metalness={0.15} />
       </mesh>
 
-      {/* Glowing Audio-Reactive Arena Floor */}
+      {/* Glowing Audio-Reactive Arena Floor with Illuminated Theme Seal */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
         <circleGeometry args={[14.5, 64]} />
         <meshStandardMaterial
           ref={floorMatRef}
-          color="#081a4a"
-          roughness={0.45}
-          metalness={0.45}
-          emissive="#0a256e"
-          emissiveIntensity={0.35}
+          map={floorTex || undefined}
+          color="#ffffff"
+          roughness={0.38}
+          metalness={0.35}
+          emissive="#1e3a8a"
+          emissiveIntensity={0.4}
         />
       </mesh>
 
@@ -571,43 +759,6 @@ function HonourGardenArena({
           <meshBasicMaterial color="#fbbf24" />
         </mesh>
       ))}
-
-      {/* Interactive 3D Hotspots */}
-      {showHotspots &&
-        HOTSPOTS.map((spot) => {
-          const isActive = activeZone === spot.zone;
-          return (
-            <Html
-              key={spot.zone}
-              position={spot.position}
-              center
-              distanceFactor={26}
-              zIndexRange={[20, 0]}
-            >
-              <button
-                type="button"
-                onClick={() => onSelectZone(spot.zone)}
-                className={`group flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all duration-300 cursor-pointer whitespace-nowrap shadow-xl ${
-                  isActive
-                    ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white scale-110 ring-2 ring-amber-300/60'
-                    : 'wpc-glass text-white/95 hover:scale-105 hover:border-blue-400/60'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    isActive ? 'bg-white animate-ping' : 'bg-amber-400 group-hover:bg-cyan-300'
-                  }`}
-                />
-                <span>{spot.label}</span>
-                {spot.hint && activeZone === 'overview' && (
-                  <span className="hidden sm:inline text-[10px] text-amber-300/90 font-medium">
-                    {spot.hint}
-                  </span>
-                )}
-              </button>
-            </Html>
-          );
-        })}
     </group>
   );
 }
@@ -627,6 +778,8 @@ export function HonourGardenScene({
   currentTrack?: CampTrack;
   cinemaTour?: boolean;
 }) {
+  const hotspotRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
   return (
     <div className="fixed inset-0 z-0 w-full h-full bg-[#020614]">
       <Canvas
@@ -643,14 +796,62 @@ export function HonourGardenScene({
 
         <Stars radius={90} depth={45} count={2600} factor={3.4} saturation={0.45} fade speed={0.9} />
         <EmberParticles />
-        <HonourGardenArena
-          activeZone={activeZone}
-          onSelectZone={onSelectZone}
-          showHotspots={showHotspots}
-          currentTrack={currentTrack}
-        />
+        <HonourGardenArena currentTrack={currentTrack} />
+        <HotspotProjector hotspotRefs={hotspotRefs} />
         <CameraRig activeZone={activeZone} flyInProgress={flyInProgress} cinemaTour={cinemaTour} />
+        {!flyInProgress && !cinemaTour && activeZone === 'overview' && (
+          <OrbitControls
+            enableDamping
+            dampingFactor={0.06}
+            maxPolarAngle={Math.PI * 0.46}
+            minPolarAngle={0.18}
+            minDistance={12}
+            maxDistance={48}
+            enablePan={false}
+          />
+        )}
       </Canvas>
+
+      {/* 3D-Projected Interactive Hotspots (native DOM overlay — zero nested React roots) */}
+      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        {HOTSPOTS.map((spot, idx) => {
+          const isActive = activeZone === spot.zone;
+          return (
+            <button
+              key={spot.zone}
+              ref={(el) => {
+                hotspotRefs.current[idx] = el;
+              }}
+              type="button"
+              onClick={() => showHotspots && onSelectZone(spot.zone)}
+              tabIndex={showHotspots ? 0 : -1}
+              aria-hidden={!showHotspots}
+              style={{ visibility: 'hidden' }}
+              className={`group fixed top-0 left-0 flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-opacity duration-500 whitespace-nowrap shadow-xl will-change-transform ${
+                showHotspots
+                  ? 'opacity-100 pointer-events-auto cursor-pointer'
+                  : 'opacity-0 pointer-events-none'
+              } ${
+                isActive
+                  ? 'bg-linear-to-r from-red-600 to-amber-500 text-white ring-2 ring-amber-300/60'
+                  : 'wpc-glass text-white/95 hover:border-blue-400/60'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isActive ? 'bg-white animate-ping' : 'bg-amber-400 group-hover:bg-cyan-300'
+                }`}
+              />
+              <span>{spot.label}</span>
+              {spot.hint && activeZone === 'overview' && (
+                <span className="hidden sm:inline text-[10px] text-amber-300/90 font-medium">
+                  {spot.hint}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
