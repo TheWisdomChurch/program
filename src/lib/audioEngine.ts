@@ -1,148 +1,218 @@
 import type { CampTrack } from '@/types/wpc27';
 
+export interface AudioMetrics {
+  bass: number;
+  mid: number;
+  high: number;
+  energy: number;
+  beat: number;
+  isPlaying: boolean;
+  bins: Float32Array;
+}
+
+const BIN_COUNT = 32;
+
 /**
- * Spatial Ambient Worship Audio Engine
- * - Plays real MP3/WAV tracks when `track.audioUrl` is present and reachable
- * - Automatically falls back to a warm harmonic worship pad if the MP3 file hasn't been uploaded yet
- * - Supports smooth volume fade-in, track switching, mute/unmute, and automatic ducking
+ * Worship Playlist Audio Engine with Real-Time Web Audio FFT Analysis
+ * - Uses a single persistent HTMLAudioElement for reliable playback across track switches
+ * - Feeds an AnalyserNode for 60fps audio-reactive 3D visuals (bass, mid, high, beat, 32-band spectrum)
+ * - Supports track switching, auto-advance on end, mute/unmute, and automatic ducking
  */
 class WpcAudioEngine {
   private audioEl: HTMLAudioElement | null = null;
   private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
-  private oscillators: OscillatorNode[] = [];
+  private analyser: AnalyserNode | null = null;
+  private sourceNode: MediaElementAudioSourceNode | null = null;
+  private freqData: Uint8Array<ArrayBuffer> | null = null;
+
   private isPlaying = false;
   private isMuted = false;
   private isDucked = false;
-  private baseVolume = 0.32;
-  private padVolume = 0.14;
+  private baseVolume = 0.75;
+  private onEndedCallback: (() => void) | null = null;
 
-  private ensureContext(): AudioContext | null {
+  // Smoothed metrics for silky 60fps 3D animations
+  private smoothedBass = 0;
+  private smoothedMid = 0;
+  private smoothedHigh = 0;
+  private smoothedEnergy = 0;
+  private prevBass = 0;
+  private beatPulse = 0;
+  private bins = new Float32Array(BIN_COUNT);
+
+  private ensureAudioElement(): HTMLAudioElement | null {
     if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.0001;
-      this.masterGain.connect(this.ctx.destination);
-    }
-    return this.ctx;
-  }
 
-  public start(track: CampTrack): void {
-    this.stop();
-    this.isPlaying = true;
-
-    if (typeof window !== 'undefined' && track.audioUrl) {
-      const audio = new Audio(track.audioUrl);
-      audio.loop = true;
-      audio.crossOrigin = 'anonymous';
-      audio.volume = this.isMuted ? 0 : this.isDucked ? this.baseVolume * 0.2 : this.baseVolume;
-      this.audioEl = audio;
-
-      audio.play().catch(() => {
-        // File not yet uploaded to /public/audio/ or blocked — seamlessly fall back to warm worship pad
-        if (this.audioEl === audio) {
-          this.audioEl = null;
-          this.startSynthPad(track);
+    if (!this.audioEl) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.onended = () => {
+        if (this.onEndedCallback) {
+          this.onEndedCallback();
         }
-      });
-      return;
+      };
+      this.audioEl = audio;
     }
 
-    this.startSynthPad(track);
+    return this.audioEl;
   }
 
-  private startSynthPad(track: CampTrack): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
+  private ensureAnalyser(audio: HTMLAudioElement): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+      }
 
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+      if (!this.analyser) {
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 256;
+        this.analyser.smoothingTimeConstant = 0.8;
+        this.analyser.connect(this.ctx.destination);
+        this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      }
+
+      if (!this.sourceNode) {
+        this.sourceNode = this.ctx.createMediaElementSource(audio);
+        this.sourceNode.connect(this.analyser);
+      }
+    } catch (err) {
+      console.warn('Web Audio analyser setup skipped:', err);
     }
+  }
 
-    this.stopOscillators();
+  public start(track: CampTrack, onEnded?: () => void): void {
+    if (typeof window === 'undefined' || !track.audioUrl) return;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 520;
-    filter.Q.value = 1.1;
-    filter.connect(this.masterGain);
+    const audio = this.ensureAudioElement();
+    if (!audio) return;
 
-    track.moodFreqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-      osc.frequency.value = freq;
-      osc.detune.value = (idx - 1.5) * 3.5;
+    this.isPlaying = true;
+    this.onEndedCallback = onEnded ?? null;
 
-      const oscGain = ctx.createGain();
-      oscGain.gain.value = idx === 0 ? 0.34 : 0.17;
-      osc.connect(oscGain);
-      oscGain.connect(filter);
-      osc.start();
-      this.oscillators.push(osc);
-    });
+    audio.pause();
+    audio.src = track.audioUrl;
+    audio.currentTime = 0;
+    audio.loop = !onEnded;
+    audio.muted = this.isMuted;
+    audio.volume = this.isMuted ? 0 : this.isDucked ? this.baseVolume * 0.25 : this.baseVolume;
 
-    this.applyVolume(1.4);
+    this.ensureAnalyser(audio);
+
+    const playNow = () => {
+      audio.play().catch((err) => {
+        console.warn('Audio playback failed:', err);
+      });
+    };
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().then(playNow).catch(playNow);
+    } else {
+      playNow();
+    }
   }
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
-    this.applyVolume(0.4);
+    this.applyVolume();
   }
 
   public setDucked(ducked: boolean): void {
     this.isDucked = ducked;
-    this.applyVolume(0.5);
+    this.applyVolume();
   }
 
-  private applyVolume(rampSeconds: number): void {
-    if (!this.isPlaying) return;
+  private applyVolume(): void {
+    if (!this.audioEl) return;
 
-    if (this.audioEl) {
-      this.audioEl.volume = this.isMuted
-        ? 0
-        : this.isDucked
-          ? this.baseVolume * 0.2
-          : this.baseVolume;
-    }
-
-    if (this.ctx && this.masterGain && this.oscillators.length > 0) {
-      const target = this.isMuted
-        ? 0.0001
-        : this.isDucked
-          ? this.padVolume * 0.2
-          : this.padVolume;
-      const now = this.ctx.currentTime;
-      this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setValueAtTime(Math.max(this.masterGain.gain.value, 0.0001), now);
-      this.masterGain.gain.exponentialRampToValueAtTime(target, now + rampSeconds);
-    }
+    this.audioEl.muted = this.isMuted;
+    this.audioEl.volume = this.isMuted
+      ? 0
+      : this.isDucked
+        ? this.baseVolume * 0.25
+        : this.baseVolume;
   }
 
-  private stopOscillators(): void {
-    this.oscillators.forEach((osc) => {
-      try {
-        osc.stop();
-        osc.disconnect();
-      } catch {
-        // already stopped
+  public getAudioMetrics(elapsedTime: number): AudioMetrics {
+    const active =
+      this.isPlaying &&
+      !this.isMuted &&
+      this.audioEl !== null &&
+      !this.audioEl.paused &&
+      this.analyser !== null &&
+      this.freqData !== null;
+
+    if (active && this.analyser && this.freqData) {
+      this.analyser.getByteFrequencyData(this.freqData);
+
+      let bassSum = 0;
+      for (let i = 0; i < 6; i++) bassSum += this.freqData[i];
+      const rawBass = bassSum / (6 * 255);
+
+      let midSum = 0;
+      for (let i = 6; i < 28; i++) midSum += this.freqData[i];
+      const rawMid = midSum / (22 * 255);
+
+      let highSum = 0;
+      for (let i = 28; i < 72; i++) highSum += this.freqData[i];
+      const rawHigh = highSum / (44 * 255);
+
+      const rawEnergy = rawBass * 0.45 + rawMid * 0.35 + rawHigh * 0.2;
+
+      this.smoothedBass += (rawBass - this.smoothedBass) * 0.28;
+      this.smoothedMid += (rawMid - this.smoothedMid) * 0.22;
+      this.smoothedHigh += (rawHigh - this.smoothedHigh) * 0.22;
+      this.smoothedEnergy += (rawEnergy - this.smoothedEnergy) * 0.2;
+
+      const bassDelta = rawBass - this.prevBass;
+      if (bassDelta > 0.085 && rawBass > 0.42) {
+        this.beatPulse = Math.min(1, this.beatPulse + 0.85);
+      } else {
+        this.beatPulse *= 0.88;
       }
-    });
-    this.oscillators = [];
+      this.prevBass = rawBass;
+
+      for (let i = 0; i < BIN_COUNT; i++) {
+        const idx = Math.min(this.freqData.length - 1, Math.floor(i * 1.8));
+        const val = this.freqData[idx] / 255;
+        this.bins[i] += (val - this.bins[i]) * 0.32;
+      }
+    } else {
+      const idle = 0.08 + Math.sin(elapsedTime * 1.4) * 0.04;
+      this.smoothedBass += (idle - this.smoothedBass) * 0.08;
+      this.smoothedMid += (idle * 0.8 - this.smoothedMid) * 0.08;
+      this.smoothedHigh += (idle * 0.6 - this.smoothedHigh) * 0.08;
+      this.smoothedEnergy += (idle - this.smoothedEnergy) * 0.08;
+      this.beatPulse *= 0.88;
+
+      for (let i = 0; i < BIN_COUNT; i++) {
+        const wave = 0.08 + Math.sin(elapsedTime * 2.1 + i * 0.35) * 0.05;
+        this.bins[i] += (wave - this.bins[i]) * 0.1;
+      }
+    }
+
+    return {
+      bass: this.smoothedBass,
+      mid: this.smoothedMid,
+      high: this.smoothedHigh,
+      energy: this.smoothedEnergy,
+      beat: this.beatPulse,
+      isPlaying: active,
+      bins: this.bins,
+    };
   }
 
   public stop(): void {
     this.isPlaying = false;
+    this.onEndedCallback = null;
     if (this.audioEl) {
       this.audioEl.pause();
-      this.audioEl.src = '';
-      this.audioEl = null;
+      this.audioEl.currentTime = 0;
     }
-    this.stopOscillators();
   }
 }
 
