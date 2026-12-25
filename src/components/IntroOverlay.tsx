@@ -46,19 +46,21 @@ export function IntroOverlay({
           exit={{ opacity: 0, transition: { duration: 0.7 } }}
           className="fixed inset-0 z-50 flex flex-col items-center justify-center wpc-cosmic-bg px-6 text-center"
         >
-          {/* Ambient radial glow */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          {/* Ambient radial glow + subtle architectural halo rings */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
             <div className="absolute -top-24 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-blue-600/30 blur-[120px]" />
             <div className="absolute -bottom-24 left-1/2 h-80 w-96 -translate-x-1/2 rounded-full bg-orange-600/25 blur-[120px]" />
+            <div className="h-130 w-130 sm:h-170 sm:w-170 rounded-full border border-white/6 animate-[spin_60s_linear_infinite]" />
+            <div className="absolute h-95 w-95 sm:h-125 sm:w-125 rounded-full border border-amber-400/9 animate-[spin_45s_linear_infinite_reverse]" />
           </div>
 
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65 }}
-            className="relative z-10 max-w-2xl"
+            className="relative z-10 w-full max-w-5xl px-2"
           >
-            <div className="mx-auto mb-6 flex items-center justify-center gap-3">
+            <div className="mx-auto mb-5 flex items-center justify-center gap-3">
               <img
                 src={WPC27_CONFIG.logoUrl}
                 alt="The Wisdom Church Logo"
@@ -76,23 +78,35 @@ export function IntroOverlay({
               {WPC27_CONFIG.dateRangeLabel} · HONOUR GARDEN, ALASIA
             </p>
 
-            <p className="font-display text-sm sm:text-lg font-extrabold uppercase tracking-[0.26em] text-sky-300">
+            <p className="font-display text-sm sm:text-base md:text-lg font-extrabold uppercase tracking-[0.26em] text-sky-300">
               WISDOM POWER CONFERENCE ’27
             </p>
 
-            <p className="mt-3 inline-block rounded-md bg-red-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.3em] text-white shadow-lg shadow-red-600/30">
-              THEME
-            </p>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <span className="h-px w-12 sm:w-20 bg-linear-to-r from-transparent to-amber-400/70" />
+              <span className="inline-block rounded-md bg-red-600 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.32em] text-white shadow-lg shadow-red-600/35">
+                THEME
+              </span>
+              <span className="h-px w-12 sm:w-20 bg-linear-to-l from-transparent to-amber-400/70" />
+            </div>
 
-            <h1 className="mt-3 font-display text-5xl sm:text-7xl md:text-8xl font-black uppercase tracking-tight leading-[0.9] text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 drop-shadow-[0_12px_45px_rgba(245,158,11,0.4)]">
-              {WPC27_CONFIG.theme}
+            <h1 className="mt-4 px-4 font-display text-4xl sm:text-6xl md:text-7xl font-black uppercase tracking-tight leading-[0.94] text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 drop-shadow-[0_12px_45px_rgba(245,158,11,0.45)]">
+              <span className="block">THE</span>
+              <span className="block">ALMIGHTY</span>
+              <span className="block">GOD</span>
             </h1>
 
-            <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-lg mx-auto leading-relaxed">
+            <p className="mt-5 text-sm sm:text-base text-slate-300 max-w-xl mx-auto leading-relaxed">
               Step into the interactive 3D Honour Garden Arena with live audio-reactive worship visuals, explore the 4-day programme, register free, and create your personalized DP.
             </p>
 
-            <div className="mt-9 flex flex-col sm:flex-row items-center justify-center gap-4">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+              <span className="rounded-full border border-white/10 bg-white/5 px-3.5 py-1">4 Days of Power</span>
+              <span className="rounded-full border border-white/10 bg-white/5 px-3.5 py-1">10,000+ Attendees</span>
+              <span className="rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-amber-300">Free Admission</span>
+            </div>
+
+            <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
               <button
                 type="button"
                 onClick={onEnter}
@@ -204,12 +218,14 @@ export function IntroOverlay({
                   </motion.div>
 
                   <motion.h2
-                    initial={{ opacity: 0, letterSpacing: '0.25em' }}
-                    animate={{ opacity: 1, letterSpacing: '0.04em' }}
+                    initial={{ opacity: 0, letterSpacing: '0.18em' }}
+                    animate={{ opacity: 1, letterSpacing: '0.02em' }}
                     transition={{ delay: 0.25, duration: 0.9, ease: 'easeOut' }}
-                    className="relative mt-5 font-display text-5xl sm:text-7xl md:text-8xl font-black uppercase leading-[0.92] text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 drop-shadow-[0_12px_50px_rgba(245,158,11,0.5)]"
+                    className="relative mt-5 px-4 font-display text-4xl sm:text-6xl md:text-7xl font-black uppercase leading-[0.94] text-transparent bg-clip-text bg-linear-to-b from-white via-amber-100 to-amber-400 drop-shadow-[0_12px_50px_rgba(245,158,11,0.5)]"
                   >
-                    THE ALMIGHTY GOD
+                    <span className="block">THE</span>
+                    <span className="block">ALMIGHTY</span>
+                    <span className="block">GOD</span>
                   </motion.h2>
 
                   <motion.p
