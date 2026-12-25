@@ -57,11 +57,27 @@ export default function Wpc3dExperiencePage() {
     }
   }, []);
 
+  const playTrackAt = useCallback(
+    (index: number, showToast = false) => {
+      const track = WPC27_CONFIG.tracks[index];
+      setTrackIndex(index);
+      wpcAudioEngine.start(track, () => {
+        const nextIndex = (index + 1) % WPC27_CONFIG.tracks.length;
+        playTrackAt(nextIndex, false);
+      });
+      if (isMuted) wpcAudioEngine.setMuted(true);
+      if (showToast) {
+        notify(`Now playing: ${track.title} — ${track.artist}`, 'fire');
+      }
+    },
+    [isMuted, notify]
+  );
+
   const handleEnter = useCallback(() => {
-    wpcAudioEngine.start(WPC27_CONFIG.tracks[trackIndex]);
+    playTrackAt(trackIndex, false);
     setIsMuted(false);
     setPhase('flyin');
-  }, [trackIndex]);
+  }, [playTrackAt, trackIndex]);
 
   useEffect(() => {
     if (phase !== 'flyin') return;
@@ -79,12 +95,8 @@ export default function Wpc3dExperiencePage() {
 
   const handleNextTrack = useCallback(() => {
     const next = (trackIndex + 1) % WPC27_CONFIG.tracks.length;
-    const track = WPC27_CONFIG.tracks[next];
-    setTrackIndex(next);
-    wpcAudioEngine.start(track);
-    if (isMuted) wpcAudioEngine.setMuted(true);
-    notify(`Now playing: ${track.title} — ${track.artist}`, 'fire');
-  }, [trackIndex, isMuted, notify]);
+    playTrackAt(next, true);
+  }, [playTrackAt, trackIndex]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#020614] text-white">

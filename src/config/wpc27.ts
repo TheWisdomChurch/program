@@ -264,20 +264,25 @@ export const WPC27_CONFIG = {
   ] as CampGalleryItem[],
   tracks: [
     {
-      id: 'yahweh-sabaoth',
-      title: 'Yahweh Sabaoth',
-      artist: 'Nathaniel Bassey',
-      audioUrl: '/audio/yahweh-sabaoth.mp3',
-      externalUrl: 'https://music.youtube.com/search?q=Yahweh+Sabaoth+Nathaniel+Bassey',
-      moodFreqs: [130.81, 196.0, 261.63, 329.63], // C major lush worship pad fallback
+      id: 'absolutely-you',
+      title: 'Absolutely You',
+      artist: 'Wisdom Worship',
+      audioUrl: '/audio/absolutely-you.m4a',
+      moodFreqs: [130.81, 196.0, 261.63, 329.63],
     },
     {
-      id: 'olorun-agbaye',
-      title: 'Olorun Agbaye (You Are Mighty)',
-      artist: 'Nathaniel Bassey ft. Chandler Moore',
-      audioUrl: '/audio/olorun-agbaye.mp3',
-      externalUrl: 'https://music.youtube.com/search?q=Olorun+Agbaye+Nathaniel+Bassey',
-      moodFreqs: [146.83, 220.0, 293.66, 369.99], // D major warm pad fallback
+      id: 'never-will-i-be-the-same',
+      title: 'Never Will I Be The Same',
+      artist: 'Wisdom Worship',
+      audioUrl: '/audio/never-will-i-be-the-same.m4a',
+      moodFreqs: [146.83, 220.0, 293.66, 369.99],
+    },
+    {
+      id: 'hiding-place',
+      title: 'Hiding Place',
+      artist: 'Aduragbemeee',
+      audioUrl: '/audio/hiding-place.m4a',
+      moodFreqs: [164.81, 246.94, 329.63, 415.3],
     },
   ] as CampTrack[],
   social: {
