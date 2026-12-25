@@ -4,7 +4,8 @@ import React, { useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, Stars } from '@react-three/drei';
 import * as THREE from 'three';
-import type { CampZoneId } from '@/types/wpc27';
+import { wpcAudioEngine } from '@/lib/audioEngine';
+import type { CampTrack, CampZoneId } from '@/types/wpc27';
 
 const CAMERA_PRESETS: Record<CampZoneId, { pos: [number, number, number]; target: [number, number, number] }> = {
   overview: { pos: [0, 22, 34], target: [0, 2, 0] },
@@ -33,9 +34,11 @@ const HOTSPOTS: Array<{
 function CameraRig({
   activeZone,
   flyInProgress,
+  cinemaTour,
 }: {
   activeZone: CampZoneId;
   flyInProgress: boolean;
+  cinemaTour: boolean;
 }) {
   const { camera } = useThree();
   const targetVec = useRef(new THREE.Vector3(0, 2, 0));
@@ -44,21 +47,54 @@ function CameraRig({
 
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
     const preset = CAMERA_PRESETS[activeZone];
 
     if (flyInProgress) {
-      desiredPos.current.set(Math.sin(t * 0.35) * 24, 16 + Math.cos(t * 0.25) * 4, 28 + Math.cos(t * 0.3) * 6);
+      desiredPos.current.set(
+        Math.sin(t * 0.35) * 24,
+        16 + Math.cos(t * 0.25) * 4,
+        28 + Math.cos(t * 0.3) * 6
+      );
       desiredTarget.current.set(0, 3, -2);
+    } else if (cinemaTour && activeZone === 'overview') {
+      // Choreographed 4-act commercial camera reel synchronized with music energy
+      const act = Math.floor((t / 9) % 4);
+      const localT = (t % 9) / 9;
+      const bassLift = metrics.bass * 1.1;
+
+      if (act === 0) {
+        // Act 1: Grand Stadium Orbit
+        const angle = localT * Math.PI * 0.7 - Math.PI * 0.35;
+        desiredPos.current.set(Math.sin(angle) * 31, 17 + Math.sin(t * 0.5) * 2 + bassLift, Math.cos(angle) * 31);
+        desiredTarget.current.set(0, 3.5, -2);
+      } else if (act === 1) {
+        // Act 2: Dramatic Low-Angle Stage Crane
+        desiredPos.current.set(Math.sin(localT * Math.PI) * 11 - 5.5, 5.2 + localT * 3.5 + bassLift * 0.6, 8 - localT * 5);
+        desiredTarget.current.set(0, 5.4, -12.5);
+      } else if (act === 2) {
+        // Act 3: High Aerial Glory Reveal
+        const angle = Math.PI * 0.25 + localT * Math.PI * 0.6;
+        desiredPos.current.set(Math.sin(angle) * 24, 24 + Math.cos(t * 0.4) * 2, Math.cos(angle) * 24);
+        desiredTarget.current.set(0, 2, -2);
+      } else {
+        // Act 4: Honour Garden Gate Sweep
+        desiredPos.current.set(Math.cos(localT * Math.PI) * 14, 9 + bassLift, 26 - localT * 6);
+        desiredTarget.current.set(0, 4.5, -6);
+      }
     } else {
       const pointerX = state.pointer.x * (activeZone === 'overview' ? 4.2 : 1.4);
       const pointerY = state.pointer.y * (activeZone === 'overview' ? 2.0 : 0.7);
       const swayX = (activeZone === 'overview' ? Math.sin(t * 0.22) * 1.8 : Math.sin(t * 0.35) * 0.35) + pointerX;
-      const swayY = (activeZone === 'overview' ? Math.cos(t * 0.18) * 0.6 : Math.cos(t * 0.3) * 0.18) + pointerY;
+      const swayY =
+        (activeZone === 'overview' ? Math.cos(t * 0.18) * 0.6 : Math.cos(t * 0.3) * 0.18) +
+        pointerY +
+        metrics.bass * 0.45;
       desiredPos.current.set(preset.pos[0] + swayX, Math.max(3, preset.pos[1] + swayY), preset.pos[2]);
       desiredTarget.current.set(...preset.target);
     }
 
-    const damp = 1 - Math.exp(-delta * 3.2);
+    const damp = 1 - Math.exp(-delta * (cinemaTour && activeZone === 'overview' ? 1.8 : 3.2));
     camera.position.lerp(desiredPos.current, damp);
     targetVec.current.lerp(desiredTarget.current, damp);
     camera.lookAt(targetVec.current);
@@ -67,9 +103,173 @@ function CameraRig({
   return null;
 }
 
+/**
+ * 32-Band Circular 3D Audio Spectrum Ring around the Honour Garden Arena
+ */
+function AudioSpectrumRing() {
+  const groupRef = useRef<THREE.Group>(null);
+  const count = 32;
+  const radius = 15.15;
+
+  const pillars = useMemo(() => {
+    const palette = ['#38bdf8', '#3b82f6', '#818cf8', '#f59e0b', '#f97316', '#ef4444'];
+    return Array.from({ length: count }, (_, i) => {
+      const angle = (i / count) * Math.PI * 2;
+      return {
+        x: Math.cos(angle) * radius,
+        z: Math.sin(angle) * radius,
+        rotY: -angle,
+        color: palette[Math.floor((i / count) * palette.length) % palette.length],
+      };
+    });
+  }, []);
+
+  useFrame((state) => {
+    if (!groupRef.current) return;
+    const t = state.clock.getElapsedTime();
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
+
+    groupRef.current.children.forEach((child, i) => {
+      const mesh = child as THREE.Mesh;
+      const bin = metrics.bins[i] ?? 0.08;
+      const targetHeight = 0.35 + bin * 5.2 + metrics.beat * 0.45;
+      mesh.scale.y += (targetHeight - mesh.scale.y) * 0.28;
+      mesh.position.y = mesh.scale.y * 0.5;
+
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = 0.75 + bin * 2.8 + metrics.beat * 0.8;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {pillars.map((p, i) => (
+        <mesh key={i} position={[p.x, 0.2, p.z]} rotation={[0, p.rotY, 0]}>
+          <boxGeometry args={[0.32, 1, 0.32]} />
+          <meshStandardMaterial
+            color={p.color}
+            emissive={p.color}
+            emissiveIntensity={1.0}
+            roughness={0.2}
+            metalness={0.6}
+            transparent
+            opacity={0.9}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Beat-Triggered Expanding Holographic Shockwave Rings across the Arena Floor
+ */
+function BeatShockwaves() {
+  const ringsRef = useRef<THREE.Group>(null);
+  const waveStates = useRef([
+    { active: false, progress: 0 },
+    { active: false, progress: 0 },
+    { active: false, progress: 0 },
+  ]);
+  const lastTriggerRef = useRef(0);
+
+  useFrame((state, delta) => {
+    if (!ringsRef.current) return;
+    const t = state.clock.getElapsedTime();
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
+
+    if (metrics.beat > 0.52 && t - lastTriggerRef.current > 0.42) {
+      const idleWave = waveStates.current.find((w) => !w.active);
+      if (idleWave) {
+        idleWave.active = true;
+        idleWave.progress = 0;
+        lastTriggerRef.current = t;
+      }
+    }
+
+    ringsRef.current.children.forEach((child, idx) => {
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      const wave = waveStates.current[idx];
+
+      if (wave.active) {
+        wave.progress += delta * 0.85;
+        if (wave.progress >= 1) {
+          wave.active = false;
+          wave.progress = 0;
+          mesh.visible = false;
+        } else {
+          mesh.visible = true;
+          const scale = 1 + wave.progress * 11.5;
+          mesh.scale.set(scale, scale, 1);
+          mat.opacity = (1 - wave.progress) * 0.65;
+        }
+      } else {
+        mesh.visible = false;
+      }
+    });
+  });
+
+  return (
+    <group ref={ringsRef} position={[0, 0.08, -2]} rotation={[-Math.PI / 2, 0, 0]}>
+      {['#38bdf8', '#fbbf24', '#f97316'].map((color, i) => (
+        <mesh key={i} visible={false}>
+          <ringGeometry args={[1.6, 1.95, 64]} />
+          <meshBasicMaterial color={color} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Floating Holographic Crown / Glory Halo suspended above the Arena
+ */
+function GloryHalo() {
+  const outerRef = useRef<THREE.Mesh>(null);
+  const innerRef = useRef<THREE.Mesh>(null);
+  const groupRef = useRef<THREE.Group>(null);
+
+  useFrame((state, delta) => {
+    const t = state.clock.getElapsedTime();
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
+
+    if (groupRef.current) {
+      groupRef.current.position.y = 14.5 + Math.sin(t * 0.9) * 0.6 + metrics.bass * 0.9;
+      const s = 1 + metrics.energy * 0.14;
+      groupRef.current.scale.set(s, s, s);
+    }
+    if (outerRef.current) {
+      outerRef.current.rotation.z += delta * (0.18 + metrics.mid * 0.6);
+      outerRef.current.rotation.x = Math.PI / 2 + Math.sin(t * 0.5) * 0.16;
+    }
+    if (innerRef.current) {
+      innerRef.current.rotation.z -= delta * (0.28 + metrics.high * 0.8);
+      innerRef.current.rotation.y = Math.cos(t * 0.6) * 0.22;
+    }
+  });
+
+  return (
+    <group ref={groupRef} position={[0, 14.5, -2]}>
+      <mesh ref={outerRef} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[7.2, 0.08, 16, 96]} />
+        <meshStandardMaterial color="#fbbf24" emissive="#f59e0b" emissiveIntensity={2.2} roughness={0.15} metalness={0.8} />
+      </mesh>
+      <mesh ref={innerRef} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[5.4, 0.06, 16, 72]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={2.0} roughness={0.15} metalness={0.8} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * 480 Audio-Reactive Ember & Glory Sparks rising through the Arena
+ */
 function EmberParticles() {
   const pointsRef = useRef<THREE.Points>(null);
-  const count = 260;
+  const matRef = useRef<THREE.PointsMaterial>(null);
+  const count = 480;
 
   const { positions, colors } = useMemo(() => {
     const pos = new Float32Array(count * 3);
@@ -82,10 +282,10 @@ function EmberParticles() {
       new THREE.Color('#ef4444'), // crimson
     ];
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 * 7;
-      const radius = 5 + ((i * 19) % 28);
+      const angle = (i / count) * Math.PI * 2 * 11;
+      const radius = 4 + ((i * 19) % 30);
       pos[i * 3] = Math.cos(angle) * radius;
-      pos[i * 3 + 1] = ((i * 7) % 18) + 0.5;
+      pos[i * 3 + 1] = ((i * 7) % 22) + 0.5;
       pos[i * 3 + 2] = Math.sin(angle) * radius;
       const c = palette[i % palette.length];
       col[i * 3] = c.r;
@@ -95,16 +295,26 @@ function EmberParticles() {
     return { positions: pos, colors: col };
   }, []);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     if (!pointsRef.current) return;
-    pointsRef.current.rotation.y += delta * 0.04;
+    const t = state.clock.getElapsedTime();
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
+
+    pointsRef.current.rotation.y += delta * (0.04 + metrics.mid * 0.14);
+    const speed = 0.7 + metrics.high * 2.8 + metrics.beat * 1.4;
+
     const attr = pointsRef.current.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < count; i++) {
-      let y = attr.getY(i) + delta * 0.7;
-      if (y > 19) y = 0.5;
+      let y = attr.getY(i) + delta * speed;
+      if (y > 22) y = 0.5;
       attr.setY(i, y);
     }
     attr.needsUpdate = true;
+
+    if (matRef.current) {
+      matRef.current.size = 0.24 + metrics.high * 0.22 + metrics.beat * 0.12;
+      matRef.current.opacity = 0.72 + metrics.energy * 0.28;
+    }
   });
 
   return (
@@ -113,12 +323,12 @@ function EmberParticles() {
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-color" args={[colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.28} vertexColors transparent opacity={0.85} sizeAttenuation />
+      <pointsMaterial ref={matRef} size={0.28} vertexColors transparent opacity={0.85} sizeAttenuation />
     </points>
   );
 }
 
-function createJumbotronTexture(): THREE.CanvasTexture | null {
+function createJumbotronTexture(trackTitle: string, trackArtist: string): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -133,24 +343,45 @@ function createJumbotronTexture(): THREE.CanvasTexture | null {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 512);
 
+  // Subtle horizontal scanlines for high-end LED wall realism
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+  for (let y = 0; y < 512; y += 8) {
+    ctx.fillRect(0, y, 1024, 2);
+  }
+
   ctx.textAlign = 'center';
   ctx.fillStyle = '#bae6fd';
-  ctx.font = '700 26px sans-serif';
-  ctx.fillText('THE WISDOM CHURCH PRESENTS', 512, 96);
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText('THE WISDOM CHURCH PRESENTS', 512, 82);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 76px sans-serif';
-  ctx.fillText("WISDOM POWER '27", 512, 200);
+  ctx.fillText("WISDOM POWER '27", 512, 182);
 
   ctx.fillStyle = '#dc2626';
-  ctx.fillRect(262, 232, 500, 62);
+  ctx.fillRect(252, 212, 520, 58);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 32px sans-serif';
-  ctx.fillText('THEME: THE ALMIGHTY GOD', 512, 274);
+  ctx.font = '800 30px sans-serif';
+  ctx.fillText('THEME: THE ALMIGHTY GOD', 512, 251);
 
   ctx.fillStyle = '#fbbf24';
-  ctx.font = '800 34px sans-serif';
-  ctx.fillText('25–28 MARCH 2027 · HONOUR GARDEN, ALASIA', 512, 385);
+  ctx.font = '800 30px sans-serif';
+  ctx.fillText('25–28 MARCH 2027 · HONOUR GARDEN, ALASIA', 512, 336);
+
+  // Live Now Playing Banner on the 3D LED Jumbotron
+  ctx.fillStyle = 'rgba(2, 6, 20, 0.65)';
+  ctx.fillRect(160, 382, 704, 72);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(160, 382, 704, 72);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '700 18px sans-serif';
+  ctx.fillText('NOW PLAYING IN THE ARENA', 512, 410);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 24px sans-serif';
+  ctx.fillText(`${trackTitle.toUpperCase()}  ·  ${trackArtist.toUpperCase()}`, 512, 440);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
@@ -161,46 +392,87 @@ function HonourGardenArena({
   activeZone,
   onSelectZone,
   showHotspots,
+  currentTrack,
 }: {
   activeZone: CampZoneId;
   onSelectZone: (zone: CampZoneId) => void;
   showHotspots: boolean;
+  currentTrack?: CampTrack;
 }) {
   const beamRef = useRef<THREE.Group>(null);
-  const jumbotronTex = useMemo(() => createJumbotronTexture(), []);
+  const stageLightRef = useRef<THREE.PointLight>(null);
+  const energyBarMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const floorMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  const trackTitle = currentTrack?.title ?? 'Absolutely You';
+  const trackArtist = currentTrack?.artist ?? 'Wisdom Worship';
+  const jumbotronTex = useMemo(() => createJumbotronTexture(trackTitle, trackArtist), [trackTitle, trackArtist]);
 
   useFrame((state) => {
-    if (!beamRef.current) return;
     const t = state.clock.getElapsedTime();
-    beamRef.current.children.forEach((child, idx) => {
-      child.rotation.z = Math.sin(t * 0.6 + idx * 1.4) * 0.22;
-    });
+    const metrics = wpcAudioEngine.getAudioMetrics(t);
+
+    if (beamRef.current) {
+      beamRef.current.children.forEach((child, idx) => {
+        const mesh = child as THREE.Mesh;
+        const speed = 0.55 + metrics.mid * 0.9;
+        mesh.rotation.z = Math.sin(t * speed + idx * 1.15) * (0.24 + metrics.bass * 0.18);
+        mesh.scale.x = 1 + metrics.bass * 0.45;
+        mesh.scale.z = 1 + metrics.bass * 0.45;
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.08 + metrics.energy * 0.18 + metrics.beat * 0.08;
+      });
+    }
+
+    if (stageLightRef.current) {
+      stageLightRef.current.intensity = 6 + metrics.bass * 14 + metrics.beat * 6;
+    }
+
+    if (energyBarMatRef.current) {
+      energyBarMatRef.current.emissiveIntensity = 1.6 + metrics.bass * 3.2 + metrics.beat * 1.5;
+    }
+
+    if (floorMatRef.current) {
+      floorMatRef.current.emissiveIntensity = 0.28 + metrics.bass * 0.65;
+    }
   });
 
   return (
     <group>
       {/* Ground plane */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
-        <circleGeometry args={[65, 64]} />
+        <circleGeometry args={[68, 64]} />
         <meshStandardMaterial color="#030817" roughness={0.92} metalness={0.15} />
       </mesh>
 
-      {/* Glowing Arena Floor */}
+      {/* Glowing Audio-Reactive Arena Floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
         <circleGeometry args={[14.5, 64]} />
-        <meshStandardMaterial color="#081a4a" roughness={0.55} metalness={0.35} emissive="#0a256e" emissiveIntensity={0.35} />
+        <meshStandardMaterial
+          ref={floorMatRef}
+          color="#081a4a"
+          roughness={0.45}
+          metalness={0.45}
+          emissive="#0a256e"
+          emissiveIntensity={0.35}
+        />
       </mesh>
 
       {/* Outer Ring Accent */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
         <ringGeometry args={[14.4, 14.9, 64]} />
-        <meshBasicMaterial color="#38bdf8" transparent opacity={0.55} />
+        <meshBasicMaterial color="#38bdf8" transparent opacity={0.65} />
       </mesh>
+
+      {/* Audio-Reactive 3D Spectrum Ring & Shockwaves */}
+      <AudioSpectrumRing />
+      <BeatShockwaves />
+      <GloryHalo />
 
       {/* Tiered Amphitheatre Stands (3 concentric arcs) */}
       {[0, 1, 2].map((tier) => (
         <mesh key={tier} position={[0, 1.1 + tier * 1.4, 0]} rotation={[0, Math.PI * 0.12, 0]}>
-          <cylinderGeometry args={[16 + tier * 2.2, 15.2 + tier * 2.2, 1.1, 48, 1, true, 0, Math.PI * 1.76]} />
+          <cylinderGeometry args={[16.2 + tier * 2.2, 15.4 + tier * 2.2, 1.1, 48, 1, true, 0, Math.PI * 1.76]} />
           <meshStandardMaterial
             color={tier === 0 ? '#0b1c47' : tier === 1 ? '#091638' : '#06102b'}
             roughness={0.7}
@@ -212,6 +484,8 @@ function HonourGardenArena({
 
       {/* Main Stage Platform */}
       <group position={[0, 0, -12.5]}>
+        <pointLight ref={stageLightRef} position={[0, 9.5, 2]} intensity={8} distance={38} color="#38bdf8" />
+
         <mesh position={[0, 1, 0]}>
           <boxGeometry args={[16, 2, 6]} />
           <meshStandardMaterial color="#0c1e4a" metalness={0.5} roughness={0.35} />
@@ -223,26 +497,31 @@ function HonourGardenArena({
           <meshStandardMaterial
             map={jumbotronTex || undefined}
             emissive="#1d4ed8"
-            emissiveIntensity={0.45}
-            roughness={0.2}
+            emissiveIntensity={0.5}
+            roughness={0.18}
           />
         </mesh>
 
-        {/* Crimson Energy Bar above Screen */}
+        {/* Audio-Reactive Crimson Energy Bar above Screen */}
         <mesh position={[0, 8.5, -2.1]}>
           <boxGeometry args={[13.8, 0.35, 0.5]} />
-          <meshStandardMaterial color="#dc2626" emissive="#ef4444" emissiveIntensity={2.2} />
+          <meshStandardMaterial
+            ref={energyBarMatRef}
+            color="#dc2626"
+            emissive="#ef4444"
+            emissiveIntensity={2.2}
+          />
         </mesh>
 
-        {/* Stage Volumetric Light Beams */}
+        {/* 7 Sweeping Audio-Reactive Volumetric Concert Light Beams */}
         <group ref={beamRef} position={[0, 2, -1]}>
-          {[-5, -2.5, 0, 2.5, 5].map((x, idx) => (
-            <mesh key={x} position={[x, 7.5, 0]}>
-              <coneGeometry args={[2.2, 15, 24, 1, true]} />
+          {[-6.5, -4.4, -2.2, 0, 2.2, 4.4, 6.5].map((x, idx) => (
+            <mesh key={x} position={[x, 8, 0]}>
+              <coneGeometry args={[2.1, 16.5, 24, 1, true]} />
               <meshBasicMaterial
-                color={idx === 2 ? '#f97316' : '#38bdf8'}
+                color={idx === 3 ? '#fbbf24' : idx % 2 === 0 ? '#38bdf8' : '#f97316'}
                 transparent
-                opacity={0.11}
+                opacity={0.12}
                 side={THREE.DoubleSide}
                 depthWrite={false}
               />
@@ -263,7 +542,7 @@ function HonourGardenArena({
         </mesh>
         <mesh position={[0, 5.2, 0]}>
           <boxGeometry args={[7.8, 0.85, 1.1]} />
-          <meshStandardMaterial color="#dc2626" emissive="#f97316" emissiveIntensity={1.3} />
+          <meshStandardMaterial color="#dc2626" emissive="#f97316" emissiveIntensity={1.5} />
         </mesh>
       </group>
 
@@ -338,11 +617,15 @@ export function HonourGardenScene({
   onSelectZone,
   flyInProgress,
   showHotspots,
+  currentTrack,
+  cinemaTour = true,
 }: {
   activeZone: CampZoneId;
   onSelectZone: (zone: CampZoneId) => void;
   flyInProgress: boolean;
   showHotspots: boolean;
+  currentTrack?: CampTrack;
+  cinemaTour?: boolean;
 }) {
   return (
     <div className="fixed inset-0 z-0 w-full h-full bg-[#020614]">
@@ -352,21 +635,21 @@ export function HonourGardenScene({
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <color attach="background" args={['#020614']} />
-        <fog attach="fog" args={['#020614', 28, 78]} />
+        <fog attach="fog" args={['#020614', 30, 82]} />
 
         <ambientLight intensity={0.55} color="#60a5fa" />
-        <directionalLight position={[12, 24, 14]} intensity={1.3} color="#bae6fd" />
-        <pointLight position={[0, 10, -11]} intensity={6} distance={32} color="#3b82f6" />
-        <pointLight position={[0, 6, 14]} intensity={3.5} distance={20} color="#f97316" />
+        <directionalLight position={[12, 24, 14]} intensity={1.35} color="#bae6fd" />
+        <pointLight position={[0, 6, 14]} intensity={3.5} distance={22} color="#f97316" />
 
-        <Stars radius={90} depth={45} count={2200} factor={3.2} saturation={0.4} fade speed={0.8} />
+        <Stars radius={90} depth={45} count={2600} factor={3.4} saturation={0.45} fade speed={0.9} />
         <EmberParticles />
         <HonourGardenArena
           activeZone={activeZone}
           onSelectZone={onSelectZone}
           showHotspots={showHotspots}
+          currentTrack={currentTrack}
         />
-        <CameraRig activeZone={activeZone} flyInProgress={flyInProgress} />
+        <CameraRig activeZone={activeZone} flyInProgress={flyInProgress} cinemaTour={cinemaTour} />
       </Canvas>
     </div>
   );
