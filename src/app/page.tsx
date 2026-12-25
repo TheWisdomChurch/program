@@ -33,6 +33,7 @@ export default function Wpc3dExperiencePage() {
   const [giveOpen, setGiveOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [trackIndex, setTrackIndex] = useState(0);
+  const [cinemaTour, setCinemaTour] = useState(true);
 
   // Sync initial ?at=<zone> query parameter
   useEffect(() => {
@@ -105,6 +106,8 @@ export default function Wpc3dExperiencePage() {
         onSelectZone={handleSelectZone}
         flyInProgress={phase === 'flyin'}
         showHotspots={phase === 'ready'}
+        currentTrack={WPC27_CONFIG.tracks[trackIndex]}
+        cinemaTour={cinemaTour}
       />
 
       <IntroOverlay
@@ -123,6 +126,8 @@ export default function Wpc3dExperiencePage() {
             onToggleMute={handleToggleMute}
             currentTrack={WPC27_CONFIG.tracks[trackIndex]}
             onNextTrack={handleNextTrack}
+            cinemaTour={cinemaTour}
+            onToggleCinemaTour={() => setCinemaTour((prev) => !prev)}
           />
           <DrawerSystem
             activeZone={activeZone}

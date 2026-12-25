@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Heart, Volume2, VolumeX, Music2, Sparkles, Compass } from 'lucide-react';
+import { Heart, Volume2, VolumeX, Music2, Sparkles, Compass, Video } from 'lucide-react';
 import { WPC27_CONFIG } from '@/config/wpc27';
 import type { CampTrack, CampZoneId } from '@/types/wpc27';
 
@@ -14,6 +14,8 @@ export function HudChrome({
   onToggleMute,
   currentTrack,
   onNextTrack,
+  cinemaTour,
+  onToggleCinemaTour,
 }: {
   activeZone: CampZoneId;
   onSelectZone: (zone: CampZoneId) => void;
@@ -22,6 +24,8 @@ export function HudChrome({
   onToggleMute: () => void;
   currentTrack: CampTrack;
   onNextTrack: () => void;
+  cinemaTour: boolean;
+  onToggleCinemaTour: () => void;
 }) {
   return (
     <>
@@ -57,6 +61,20 @@ export function HudChrome({
           >
             <Heart className="h-3.5 w-3.5" />
             <span>Give</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleCinemaTour}
+            title={cinemaTour ? 'Pause automated Cinema Tour' : 'Start automated Cinema Tour'}
+            className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              cinemaTour && activeZone === 'overview'
+                ? 'bg-sky-500/20 border border-sky-400/60 text-sky-200 shadow-lg shadow-sky-500/20'
+                : 'wpc-glass text-slate-300 hover:text-white hover:border-blue-400/40'
+            }`}
+          >
+            <Video className={`h-3.5 w-3.5 ${cinemaTour && activeZone === 'overview' ? 'text-sky-300 animate-pulse' : 'text-slate-400'}`} />
+            <span>{cinemaTour && activeZone === 'overview' ? 'Cinema On' : 'Cinema'}</span>
           </button>
 
           <button
