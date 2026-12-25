@@ -1,12 +1,37 @@
+# Dependencies & build artifacts
 node_modules
 .next
 out
+coverage
+tsconfig.tsbuildinfo
+
+# Local environment secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# VCS & Editor metadata
 .git
 .gitignore
-.env
-.env.*
-!.env.example
-.data
-npm-debug.log*
+.vscode
+.idea
 .DS_Store
-tsconfig.tsbuildinfo
+*.swp
+*.swo
+
+# Logs & temp files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+tmp
+temp
+
+# Docker files (not needed inside image context)
+Dockerfile
+docker-compose*.yml
+.dockerignore
+Makefile

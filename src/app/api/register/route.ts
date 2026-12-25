@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server';
-import { appendFile, mkdir } from 'fs/promises';
-import path from 'path';
 import { z } from 'zod';
-import { WPC27_CONFIG } from '@/config/wpc27';
+import { persistFallbackRecord, resolveWpcFormSubmissionUrl } from '@/lib/upstream';
 
 const RegistrationSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required'),
@@ -26,30 +24,6 @@ function generatePassCode(fullName: string): string {
     .join('');
   const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
   return `WPC27-${initials}-${rand}`;
-}
-
-async function persistFallbackRecord(record: Record<string, unknown>) {
-  try {
-    const dir = path.join(process.cwd(), '.data');
-    await mkdir(dir, { recursive: true });
-    await appendFile(
-      path.join(dir, 'wpc27-registrations-backup.jsonl'),
-      `${JSON.stringify({ ...record, savedAt: new Date().toISOString() })}\n`,
-      'utf8'
-    );
-  } catch {
-    // On read-only serverless filesystems, fall back to /tmp
-    try {
-      await appendFile(
-        '/tmp/wpc27-registrations-backup.jsonl',
-        `${JSON.stringify({ ...record, savedAt: new Date().toISOString() })}\n`,
-        'utf8'
-      );
-    } catch {
-      // Last-resort structured log for platform log drain
-      console.error('[WPC27_BACKUP_REGISTRATION]', JSON.stringify(record));
-    }
-  }
 }
 
 async function postToBackendWithRetry(
@@ -121,19 +95,21 @@ export async function POST(req: Request) {
       source_app: 'wpc27-web',
     };
 
-    const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || WPC27_CONFIG.api.baseUrl).replace(/\/$/, '');
-    const slug = process.env.NEXT_PUBLIC_WPC_FORM_SLUG || WPC27_CONFIG.api.formSlug;
-    const upstreamUrl = `${baseUrl}/forms/${encodeURIComponent(slug)}/submissions`;
+    const { slug, url: upstreamUrl } = resolveWpcFormSubmissionUrl();
 
     const upstream = await postToBackendWithRetry(upstreamUrl, values, 2);
 
     if (!upstream.ok) {
-      await persistFallbackRecord({
-        type: 'registration',
-        slug,
-        upstreamStatus: upstream.status,
-        values,
-      });
+      await persistFallbackRecord(
+        'wpc27-registrations-backup.jsonl',
+        {
+          type: 'registration',
+          slug,
+          upstreamStatus: upstream.status,
+          values,
+        },
+        'WPC27_BACKUP_REGISTRATION'
+      );
     }
 
     return NextResponse.json({

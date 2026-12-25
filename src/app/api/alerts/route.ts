@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server';
-import { appendFile, mkdir } from 'fs/promises';
-import path from 'path';
 import { z } from 'zod';
-import { WPC27_CONFIG } from '@/config/wpc27';
+import { persistFallbackRecord, resolveWpcFormSubmissionUrl } from '@/lib/upstream';
 
 const AlertSchema = z.object({
   type: z.enum(['minister-reveal-alert', 'vendor-inquiry']),
@@ -24,9 +22,7 @@ export async function POST(req: Request) {
     }
 
     const data = parsed.data;
-    const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || WPC27_CONFIG.api.baseUrl).replace(/\/$/, '');
-    const slug = process.env.NEXT_PUBLIC_WPC_FORM_SLUG || WPC27_CONFIG.api.formSlug;
-    const upstreamUrl = `${baseUrl}/forms/${encodeURIComponent(slug)}/submissions`;
+    const { url: upstreamUrl } = resolveWpcFormSubmissionUrl();
 
     let synced = false;
     try {
@@ -51,17 +47,7 @@ export async function POST(req: Request) {
     }
 
     if (!synced) {
-      try {
-        const dir = path.join(process.cwd(), '.data');
-        await mkdir(dir, { recursive: true });
-        await appendFile(
-          path.join(dir, 'wpc27-alerts-backup.jsonl'),
-          `${JSON.stringify({ ...data, savedAt: new Date().toISOString() })}\n`,
-          'utf8'
-        );
-      } catch {
-        console.error('[WPC27_BACKUP_ALERT]', JSON.stringify(data));
-      }
+      await persistFallbackRecord('wpc27-alerts-backup.jsonl', data, 'WPC27_BACKUP_ALERT');
     }
 
     return NextResponse.json({ success: true, synced });
